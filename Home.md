@@ -1,4 +1,5 @@
-`import os
+``
+import os
 import tarfile
 from collections import OrderedDict
 
@@ -99,4 +100,5 @@ def process_directory(directory):
 
 # Example usage
 directory_path = '/path/to/your/directory'
-process_directory(directory_path)`
+process_directory(directory_path)
+``
