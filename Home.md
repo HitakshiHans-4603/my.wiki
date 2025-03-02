@@ -1,19 +1,4 @@
-Ah, I see now! For non-abcde tar files, you want the function to stop fetching headers after the first empty line (i.e., after the first \n\n) following the first occurrence of a boundary. This means that for non-abcde tar files, the function should:
-
-Start fetching headers after the first boundary.
-
-Stop fetching headers after the first empty line (\n\n) following the first boundary.
-
-Ignore all subsequent headers and boundaries.
-
-For abcde tar files, the function should continue fetching headers as before.
-
-Updated Code:
-Here’s the updated code to implement this behavior:
-
-python
-Copy
-import os
+`import os
 import tarfile
 from collections import OrderedDict
 
@@ -114,20 +99,4 @@ def process_directory(directory):
 
 # Example usage
 directory_path = '/path/to/your/directory'
-process_directory(directory_path)
-Key Changes:
-Stop Fetching Headers for Non-abcde Files:
-
-After the first boundary, headers are fetched until the first empty line (\n\n).
-
-After the first empty line, further headers are ignored for non-abcde files.
-
-Special Handling for abcde Files:
-
-Headers are fetched as before, including splitting values at commas and handling sub-fields.
-
-Tracking Boundaries and Empty Lines:
-
-The first_boundary_seen flag ensures headers are only fetched after the first boundary.
-
-The stop_fetching flag ensures headers are only fetched until the first empty line for non-abcde files.
+process_directory(directory_path)`
