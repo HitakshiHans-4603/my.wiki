@@ -1,114 +1,69 @@
-Welcome to the my wiki!
 import os
 import tarfile
-import time
-import fcntl
-from datetime import datetime
+from collections import OrderedDict
 
-class TarFileLock:
-    def __init__(self, tar_path):
-        self.tar_path = tar_path
-        self.lock_file = tar_path + ".lock"
-        self.lock_fd = None
-    
-    def acquire_lock(self):
-        """Create a lock using fcntl to prevent multiple processes from accessing the same tar file."""
-        if os.path.exists(self.lock_file):
-            print(f"Lock already exists for {self.tar_path}, skipping...")
-            return False
-        
-        self.lock_fd = open(self.lock_file, 'w')
-        fcntl.flock(self.lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        print(f"Lock acquired for {self.tar_path}")
-        return True
-    
-    def release_lock(self):
-        """Remove the lock file after processing."""
-        if self.lock_fd:
-            fcntl.flock(self.lock_fd, fcntl.LOCK_UN)
-            self.lock_fd.close()
-            os.remove(self.lock_file)
-            print(f"Lock released for {self.tar_path}")
+def fetch_headers_from_eml(eml_content, is_special_case):
+    headers = OrderedDict()  # To preserve the order of headers
+    lines = eml_content.splitlines()
+    boundary = None
+    in_headers = True
+    header_count = {}
 
-class TarFileProcessor:
-    def __init__(self, tar_path, extract_dir):
-        self.tar_path = tar_path
-        self.extract_dir = extract_dir
-    
-    def is_tar_valid(self):
-        """Check if the tar file is not empty and contains files."""
-        if not tarfile.is_tarfile(self.tar_path):
-            print(f"{self.tar_path} is not a valid tar.gz file.")
-            return False
-        
-        with tarfile.open(self.tar_path, "r:gz") as tar:
-            if len(tar.getnames()) == 0:
-                print(f"{self.tar_path} is empty, skipping...")
-                return False
-        
-        return True
-    
-    def extract_tar(self):
-        """Extract the tar.gz file into a directory."""
-        with tarfile.open(self.tar_path, "r:gz") as tar:
-            tar.extractall(path=self.extract_dir)
-        print(f"Extracted {self.tar_path} to {self.extract_dir}")
-    
-    def create_tar(self):
-        """Recreate the tar.gz file from the extracted contents."""
-        with tarfile.open(self.tar_path, "w:gz") as tar:
-            tar.add(self.extract_dir, arcname=".")
-        print(f"Recreated {self.tar_path} from {self.extract_dir}")
+    for line in lines:
+        if line.startswith('--') and boundary is None:
+            boundary = line
+            in_headers = False
+            continue
 
-class MetadataWriter:
-    def __init__(self, tar_path, server_name):
-        self.tar_path = tar_path
-        self.server_name = server_name
-    
-    def write_metadata(self):
-        """Create a .list file with metadata about processing."""
-        list_file = self.tar_path + ".list"
-        with open(list_file, "w") as f:
-            f.write(f"server: {self.server_name}\n")
-            f.write(f"timestamp: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
-            f.write("status: processed\n")
-        print(f"Metadata written to {list_file}")
+        if in_headers:
+            if ':' in line:
+                key, value = line.split(':', 1)
+                key = key.strip().lower()
+                value = value.strip()
 
+                # Handle duplicate headers by appending a suffix
+                if key in header_count:
+                    header_count[key] += 1
+                    key = f"{key}_{header_count[key]}"
+                else:
+                    header_count[key] = 1
 
-b
-import os
-import subprocess
-from util.lock import TarFileLock
-from util.tar_processor import TarFileProcessor
-from util.metadata import MetadataWriter
+                # Special handling for tar files with "abcde" in their names
+                if is_special_case and ',' in value:
+                    # Split values at commas and handle them as separate headers
+                    values = [v.strip() for v in value.split(',')]
+                    for i, v in enumerate(values):
+                        headers[f"{key}_{i + 1}"] = v
+                else:
+                    # Normal handling for non-"abcde" files
+                    headers[key] = value
+        else:
+            if line.strip() == '':
+                in_headers = True
 
-def process_tar_file(tar_path, extract_dir, server_name):
-    """Orchestrates the process of locking, extracting, processing, re-tarring, and unlocking."""
-    
-    lock = TarFileLock(tar_path)
-    processor = TarFileProcessor(tar_path, extract_dir)
-    metadata = MetadataWriter(tar_path, server_name)
-    
-    if not processor.is_tar_valid():
-        return
-    
-    if not lock.acquire_lock():
-        return
-    
-    try:
-        processor.extract_tar()
-        
-        # Call the processing script
-        subprocess.run(["python", "processing.py", extract_dir], check=True)
-        
-        processor.create_tar()
-        metadata.write_metadata()
-    finally:
-        lock.release_lock()
+    return headers
 
-if __name__ == "__main__":
-    TAR_PATH = "path/to/tarfile.tar.gz"
-    EXTRACT_DIR = "path/to/extracted/files"
-    SERVER_NAME = "Server1"
-    
-    process_tar_file(TAR_PATH, EXTRACT_DIR, SERVER_NAME)
+def process_tar_file(tar_path):
+    # Check if the tar file name contains "abcde"
+    is_special_case = 'abcde' in tar_path
+
+    with tarfile.open(tar_path, 'r:*') as tar:
+        for member in tar.getmembers():
+            if member.isfile() and member.name.endswith('.eml'):
+                eml_file = tar.extractfile(member)
+                eml_content = eml_file.read().decode('utf-8')
+                headers = fetch_headers_from_eml(eml_content, is_special_case)
+                print(f"Headers from {member.name}:")
+                for key, value in headers.items():
+                    print(f"{key}: {value}")
+
+def process_directory(directory):
+    for root, _, files in os.walk(directory):
+        for file in files:
+            if file.endswith('.tar'):
+                tar_path = os.path.join(root, file)
+                process_tar_file(tar_path)
+
+# Example usage
+directory_path = '/path/to/your/directory'
+process_directory(directory_path)
